@@ -99,10 +99,11 @@ def verify_records(lines: list[str]) -> VerificationResult:
         elif record.get("chain_id") != result.chain_id:
             result.findings.append(Finding(E_CHAIN_ID, "chain_id differs from the first record", number))
 
-        if record.get("sequence") != expected_sequence:
-            result.findings.append(
-                Finding(E_SEQUENCE, f"expected sequence {expected_sequence}, found {record.get('sequence')!r}", number)
-            )
+        sequence = record.get("sequence")
+        # A JSON boolean is an int to Python. It is not a sequence number.
+        sequence_is_integer = isinstance(sequence, int) and not isinstance(sequence, bool)
+        if not sequence_is_integer or sequence != expected_sequence:
+            result.findings.append(Finding(E_SEQUENCE, f"expected sequence {expected_sequence}, found {sequence!r}", number))
         if record.get("prev_hash") != expected_prev:
             result.findings.append(Finding(E_PREV_HASH, "prev_hash does not match the preceding record", number))
 
@@ -129,7 +130,7 @@ def verify_records(lines: list[str]) -> VerificationResult:
         # Continue from what the file claims, so one fault is reported once
         # instead of cascading down the rest of the log.
         expected_prev = record["record_hash"]
-        expected_sequence = (record["sequence"] + 1) if isinstance(record.get("sequence"), int) else expected_sequence + 1
+        expected_sequence = sequence + 1 if sequence_is_integer else expected_sequence + 1
         result.records += 1
         result.head = record["record_hash"]
     return result
