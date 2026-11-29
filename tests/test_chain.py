@@ -53,6 +53,22 @@ def test_first_record_must_link_to_genesis(make_log):
     assert _codes(verify_records(read_lines(path)[1:])) == [("E_SEQUENCE", 1), ("E_PREV_HASH", 1)]
 
 
+def test_boolean_sequence_is_not_read_as_a_number(make_log):
+    # In Python True == 1 and True + 1 == 2. A record with "sequence": true
+    # must not pass as record 1 or move the expected sequence to 2.
+    path, _ = make_log(4)
+    lines = read_lines(path)
+    record = json.loads(lines[1])
+    record["sequence"] = True
+    result = verify_records([lines[0], json.dumps(record), lines[2], lines[3]])
+    assert _codes(result) == [("E_SCHEMA", 2), ("E_SEQUENCE", 2), ("E_RECORD_HASH", 2)]
+
+    record = json.loads(lines[2])
+    record["sequence"] = True
+    result = verify_records([lines[0], lines[1], json.dumps(record), lines[3]])
+    assert _codes(result) == [("E_SCHEMA", 3), ("E_SEQUENCE", 3), ("E_RECORD_HASH", 3)]
+
+
 def test_parse_faults_are_reported(make_log):
     path, _ = make_log(2)
     lines = read_lines(path)
