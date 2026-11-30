@@ -44,3 +44,15 @@ def test_hash_command(tmp_path, capsys):
     assert canonical == '{"a":[true,null],"b":1}' and len(digest) == 64
     source.write_text("1.5", encoding="utf-8")
     assert main(["hash", str(source)]) == 2
+
+
+def test_null_checkpoint_file_is_an_input_error(vectors, tmp_path, capsys):
+    # It used to be read as "no checkpoint", and a truncated log then verified.
+    checkpoint = tmp_path / "cp.json"
+    checkpoint.write_text("null\n", encoding="utf-8")
+    assert main(["verify", str(vectors / "truncated.jsonl"), "--checkpoint", str(checkpoint)]) == 2
+    captured = capsys.readouterr()
+    assert "holds null, not a checkpoint" in captured.err and "VERIFIED" not in captured.out
+    checkpoint.write_text("[]", encoding="utf-8")
+    assert main(["verify", str(vectors / "truncated.jsonl"), "--checkpoint", str(checkpoint)]) == 1
+    assert "E_CHECKPOINT  checkpoint: must be an object" in capsys.readouterr().out

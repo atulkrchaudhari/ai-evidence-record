@@ -94,3 +94,73 @@ def test_public_key_as_jwk(make_log, keys, vectors):
         load_public_key(b'{"kty": "RSA"}')
     published = json.loads((vectors / "checkpoint-public-key.json").read_text(encoding="utf-8"))
     assert published["kid"] == json.loads((vectors / "checkpoint.json").read_text(encoding="utf-8"))["signature"]["key_id"]
+
+
+def _vector_checkpoint(vectors, name="checkpoint.json"):
+    import json
+
+    checkpoint = json.loads((vectors / name).read_text(encoding="utf-8"))
+    public_key = load_public_key((vectors / "checkpoint-public-key.json").read_bytes())
+    return checkpoint, public_key
+
+
+@pytest.mark.parametrize(
+    ("member", "value", "message"),
+    [
+        ("chain_id", "", "checkpoint.chain_id: must be a non-empty string"),
+        ("chain_id", ["3f1c2a9e"], "checkpoint.chain_id: must be a non-empty string"),
+        ("record_hash", "9500630C" + "0" * 56, "checkpoint.record_hash: must be 64 lowercase hexadecimal characters"),
+        ("record_hash", 5, "checkpoint.record_hash: must be 64 lowercase hexadecimal characters"),
+        ("issued_at", "yesterday", "checkpoint.issued_at: must be RFC 3339 in UTC with a 'Z' suffix"),
+        ("issued_at", "2026-11-12T10:01:00.000Z\n", "checkpoint.issued_at: must be RFC 3339 in UTC with a 'Z' suffix"),
+        ("issued_at", 1794477660, "checkpoint.issued_at: must be RFC 3339 in UTC with a 'Z' suffix"),
+        ("signature", None, "checkpoint.signature: must have exactly alg, key_id and value"),
+        ("signature", "gDxD9dx", "checkpoint.signature: must have exactly alg, key_id and value"),
+    ],
+)
+def test_malformed_checkpoint_member_is_a_checkpoint_error(vectors, member, value, message):
+    checkpoint, public_key = _vector_checkpoint(vectors)
+    checkpoint[member] = value
+    result = verify_log(vectors / "valid.jsonl", checkpoint, public_key)
+    assert [(f.code, f.message) for f in result.findings] == [("E_CHECKPOINT", message)]
+
+
+@pytest.mark.parametrize(
+    ("member", "value", "message"),
+    [
+        ("value", 5, "checkpoint.signature.value: must be base64url without padding"),
+        ("value", "", "checkpoint.signature.value: must be base64url without padding"),
+        ("value", "gDxD9dx/9msDWQQs+LmMCZHo==", "checkpoint.signature.value: must be base64url without padding"),
+        ("key_id", 7, "checkpoint.signature.key_id: must be a non-empty string"),
+        ("key_id", "", "checkpoint.signature.key_id: must be a non-empty string"),
+        ("alg", "rsa", "checkpoint.signature.alg: must be 'ed25519'"),
+    ],
+)
+def test_malformed_signature_member_is_a_checkpoint_error(vectors, member, value, message):
+    # A value that is not a string used to raise TypeError out of verify_log.
+    checkpoint, public_key = _vector_checkpoint(vectors)
+    checkpoint["signature"][member] = value
+    result = verify_log(vectors / "valid.jsonl", checkpoint, public_key)
+    assert [(f.code, f.message) for f in result.findings] == [("E_CHECKPOINT", message)]
+
+
+def test_null_signature_is_not_an_unsigned_checkpoint(vectors):
+    checkpoint, _ = _vector_checkpoint(vectors, "checkpoint-unsigned.json")
+    assert verify_log(vectors / "valid.jsonl", checkpoint).ok
+    result = verify_log(vectors / "valid.jsonl", {**checkpoint, "signature": None})
+    assert not result.ok
+    assert not any(f.code == "W_UNSIGNED_CHECKPOINT" for f in result.findings)
+
+
+def test_well_formed_signature_of_the_wrong_length_is_a_signature_error(vectors):
+    checkpoint, public_key = _vector_checkpoint(vectors)
+    for value in ("A", "AAAA", checkpoint["signature"]["value"] + "AA"):
+        checkpoint["signature"]["value"] = value
+        assert _errors(verify_log(vectors / "valid.jsonl", checkpoint, public_key)) == ["E_SIGNATURE"]
+
+
+def test_conformance_checkpoints_are_well_formed(vectors):
+    from aer.checkpoint import validate_checkpoint
+
+    for name in ("checkpoint.json", "checkpoint-unsigned.json", "checkpoint-forged.json"):
+        assert validate_checkpoint(_vector_checkpoint(vectors, name)[0]) == []
