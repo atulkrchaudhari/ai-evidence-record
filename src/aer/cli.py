@@ -24,6 +24,9 @@ from .checkpoint import generate_keypair, key_id_for, load_private_key, load_pub
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     checkpoint = strict_loads(Path(args.checkpoint).read_text(encoding="utf-8")) if args.checkpoint else None
+    if args.checkpoint and checkpoint is None:
+        # verify_log reads None as "no checkpoint", so a file that holds null would switch the check off.
+        raise ValueError(f"{args.checkpoint}: holds null, not a checkpoint")
     public_key = load_public_key(Path(args.public_key).read_bytes()) if args.public_key else None
     result = verify_log(args.log, checkpoint, public_key)
     if args.json:

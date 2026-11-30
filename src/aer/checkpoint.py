@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from typing import Any
 
 from .canonical import canonicalize, strict_loads
@@ -21,8 +22,11 @@ from .chain import (
     VerificationResult,
     utc_now,
 )
+from .record import _HEX64, _TIMESTAMP, _is_str
 
 CHECKPOINT_SPEC = "aer-checkpoint/0.1"
+
+_B64URL = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def _b64url(data: bytes) -> str:
@@ -128,15 +132,32 @@ def validate_checkpoint(checkpoint: Any) -> list[str]:
             errors.append(f"checkpoint.{name}: unknown member")
     if checkpoint.get("spec") != CHECKPOINT_SPEC:
         errors.append(f"checkpoint.spec: must be {CHECKPOINT_SPEC!r}")
+    if "chain_id" in checkpoint and not _is_str(checkpoint["chain_id"]):
+        errors.append("checkpoint.chain_id: must be a non-empty string")
     sequence = checkpoint.get("sequence")
     if not (isinstance(sequence, int) and not isinstance(sequence, bool) and sequence >= 0):
         errors.append("checkpoint.sequence: must be a non-negative integer")
-    signature = checkpoint.get("signature")
-    if signature is not None:
+    if "record_hash" in checkpoint:
+        record_hash = checkpoint["record_hash"]
+        if not (isinstance(record_hash, str) and _HEX64.fullmatch(record_hash)):
+            errors.append("checkpoint.record_hash: must be 64 lowercase hexadecimal characters")
+    if "issued_at" in checkpoint:
+        issued_at = checkpoint["issued_at"]
+        if not (isinstance(issued_at, str) and _TIMESTAMP.fullmatch(issued_at)):
+            errors.append("checkpoint.issued_at: must be RFC 3339 in UTC with a 'Z' suffix")
+    # A signature member that is present has to be a signature. JSON null is not "unsigned".
+    if "signature" in checkpoint:
+        signature = checkpoint["signature"]
         if not isinstance(signature, dict) or set(signature) != {"alg", "key_id", "value"}:
             errors.append("checkpoint.signature: must have exactly alg, key_id and value")
-        elif signature["alg"] != "ed25519":
-            errors.append("checkpoint.signature.alg: must be 'ed25519'")
+        else:
+            if signature["alg"] != "ed25519":
+                errors.append("checkpoint.signature.alg: must be 'ed25519'")
+            if not _is_str(signature["key_id"]):
+                errors.append("checkpoint.signature.key_id: must be a non-empty string")
+            value = signature["value"]
+            if not (isinstance(value, str) and _B64URL.fullmatch(value)):
+                errors.append("checkpoint.signature.value: must be base64url without padding")
     return errors
 
 
