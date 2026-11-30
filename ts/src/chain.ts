@@ -3,12 +3,15 @@
  *
  * Follows SPEC.md section 6 (chain) and steps 1 to 8 of section 9
  * (verification). Finding codes are those of section 9.1. Checkpoints,
- * steps 9 to 12, are not part of this module.
+ * steps 9 to 12, are in checkpoint.ts; verifyLog applies them when it is
+ * given a checkpoint.
  */
 
+import type { KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { CanonicalizationError, strictParse } from "./canonical.ts";
+import { checkAgainstCheckpoint } from "./checkpoint.ts";
 import { GENESIS_HASH, computeRecordHash, validateRecord } from "./record.ts";
 
 // Finding codes. Codes starting with E fail verification. W codes are warnings.
@@ -187,17 +190,26 @@ export function readLines(path: string | URL): string[] {
 }
 
 /**
- * Verify a log file without a checkpoint.
+ * Verify a log file, optionally against a checkpoint.
  *
- * Without a checkpoint, removal of records from the end of the log cannot be
- * detected. The result carries the warning W_NO_CHECKPOINT to say so.
+ * `checkpoint` is the parsed checkpoint, for example from `parseCheckpoint`.
+ * `publicKey` is needed when the checkpoint is signed; `loadPublicKey` reads
+ * one. Without a checkpoint, removal of records from the end of the log
+ * cannot be detected, and the result carries the warning W_NO_CHECKPOINT to
+ * say so.
  */
-export function verifyLog(path: string | URL): VerificationResult {
-  const result = verifyRecords(readLines(path));
-  result.findings.push({
-    code: W_NO_CHECKPOINT,
-    message: "no checkpoint supplied: truncation of the log tail is not detectable",
-    line: null,
-  });
+export function verifyLog(path: string | URL, checkpoint?: unknown, publicKey?: KeyObject): VerificationResult {
+  const lines = readLines(path);
+  const result = verifyRecords(lines);
+  if (checkpoint === undefined) {
+    result.findings.push({
+      code: W_NO_CHECKPOINT,
+      message: "no checkpoint supplied: truncation of the log tail is not detectable",
+      line: null,
+    });
+  } else {
+    result.findings.push(...checkAgainstCheckpoint(lines, result, checkpoint, publicKey));
+    result.ok = !result.findings.some(isError);
+  }
   return result;
 }
