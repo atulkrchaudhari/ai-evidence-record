@@ -1,6 +1,6 @@
 # AER verifier in TypeScript
 
-A second implementation of the AER verifier, written against [SPEC.md](../SPEC.md) and the conformance vectors in [test-vectors/](../test-vectors). It is being built one module at a time and is not complete.
+A second implementation of the AER verifier, written against [SPEC.md](../SPEC.md) and the conformance vectors in [test-vectors/](../test-vectors). It was built one module at a time. A CI job that runs it against the vectors is not set up yet.
 
 | Module | Status |
 |---|---|
@@ -8,9 +8,9 @@ A second implementation of the AER verifier, written against [SPEC.md](../SPEC.m
 | Record validation and record hash (`src/record.ts`, SPEC sections 4 and 5.3) | Done. Every record in the seven conformance logs validates, and the hash differs from `record_hash` only on line 3 of `tampered-field.jsonl`, as `test-vectors/expected.json` lists |
 | Chain verification (`src/chain.ts`, SPEC sections 6 and 9, steps 1 to 8) | Done. Gives the listed errors for all seven conformance cases that have no checkpoint, and no chain error for the six that have one |
 | Checkpoint and Ed25519 signature check (`src/checkpoint.ts`, SPEC section 8 and section 9, steps 9 to 12) | Done. Gives the listed result for all 13 cases in `test-vectors/expected.json`, including the six that have a checkpoint |
-| Command line tool | Not started |
+| Command line tool (`src/cli.ts`) | Done. `verify` gives the listed result and exit status for all 13 cases in `test-vectors/expected.json`, and `hash` gives the listed digest for all 14 valid canonicalisation cases and rejects the 8 others |
 
-It verifies a log and a checkpoint from code. It has no command line tool yet, and it does not write logs, issue checkpoints or sign them. Use the Python reference implementation for those.
+It verifies a log and a checkpoint, from code or from the command line. It does not write logs, issue checkpoints, sign them or generate keys. Use the Python reference implementation for those.
 
 ## Run the tests
 
@@ -92,3 +92,24 @@ A malformed checkpoint and a checkpoint for another chain end the check, so neit
 `loadPublicKey` reads an Ed25519 public key as a JSON Web Key (RFC 8037) or as PEM. It throws `TypeError` for any other key type and for input that holds a private key. `keyIdFor` gives the default key identifier of SPEC section 8.2. `parseCheckpoint` is `strictParse`, so a checkpoint with a duplicate member is rejected before it is checked.
 
 Findings were compared with the Python reference implementation on 1,500 combinations of a conformance log, a public key or none, and a checkpoint derived from the three conformance checkpoints by removing members and replacing values. Codes, line numbers and message text were the same for 1,495, which gave 4,520 findings. The other five passed JSON `null` as the checkpoint: the Python function `verify_log` reads `None` as no checkpoint and gives `W_NO_CHECKPOINT`, and this verifier gives `E_CHECKPOINT`. The `aer` command line tool rejects a checkpoint file that holds `null`.
+
+## Command line
+
+```
+cd ts
+node src/cli.ts verify ../test-vectors/valid.jsonl --checkpoint ../test-vectors/checkpoint.json --public-key ../test-vectors/checkpoint-public-key.json
+node src/cli.ts verify decisions.jsonl --json
+node src/cli.ts hash record.json --show
+```
+
+| Command | What it does |
+|---|---|
+| `verify LOG [--checkpoint FILE] [--public-key FILE] [--json]` | Verifies a log, optionally against a checkpoint. Prints one line per finding and a `VERIFIED` or `FAILED` line, or with `--json` an object with `ok`, `records`, `chain_id`, `head` and `findings` |
+| `hash [FILE] [--show]` | Prints the SHA-256 of the canonical form of a JSON value read from the file or from standard input. `--show` also prints the canonical form |
+| `--version`, `--help` | Print the version or the usage text |
+
+Exit status is 0 when the log verifies, 1 when verification failed and 2 for a usage or input error: an unknown option, a file that cannot be read or is not valid UTF-8, a checkpoint or key file that does not parse, or a checkpoint file that holds JSON `null`. Warnings do not change the exit status, so a log verified without a checkpoint exits with 0 and prints `W_NO_CHECKPOINT`.
+
+The commands, options, output and exit status follow the `aer` tool of the Python reference implementation. For the 13 cases in `test-vectors/expected.json`, standard output and exit status were identical to `aer verify` in both the plain and the `--json` form, and `hash --show` was identical to `aer hash --show` on the 22 inputs in `test-vectors/canonicalization.json`. Two things differ. For a log with no record the status line reads `chain none, head none`, where the Python tool prints `None`. Messages for usage and input errors are worded by Node.js and are not the same text.
+
+`main` in `src/cli.ts` takes the arguments and returns the exit status, with the output streams passed in, so the tool can be called from code and from tests without starting a process.
