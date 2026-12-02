@@ -66,7 +66,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - name: Install the Python reference tool
-        run: pip install -e ..
+        run: pip install -e "..[sign]"
       - name: Same output and exit status as the Python tool on the vectors
         run: npm run compare
       - name: Conformance vectors verify from the command line
