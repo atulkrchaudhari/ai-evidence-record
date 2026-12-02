@@ -33,11 +33,11 @@ npm run typecheck
 ## Compare with the Python tool
 
 ```
-pip install -e ..
+pip install -e "..[sign]"
 npm run compare
 ```
 
-`scripts/compare-with-python.mjs` runs `aer` and `node src/cli.ts` on the same input and fails when standard output or exit status differ, or when either tool disagrees with the vectors. It covers `verify`, plain and with `--json`, for the 13 cases in `test-vectors/expected.json`, and `hash --show` for the 22 inputs in `test-vectors/canonicalization.json`. Standard error is not compared, because usage and input error messages are worded differently. It needs `aer` on the path.
+`scripts/compare-with-python.mjs` runs `aer` and `node src/cli.ts` on the same input and fails when standard output or exit status differ, or when either tool disagrees with the vectors. It covers `verify`, plain and with `--json`, for the 13 cases in `test-vectors/expected.json`, and `hash --show` for the 22 inputs in `test-vectors/canonicalization.json`. Standard error is not compared, because usage and input error messages are worded differently. It needs `aer` on the path, installed with the `sign` extra so that it can check a signed checkpoint.
 
 ## Canonical JSON
 
