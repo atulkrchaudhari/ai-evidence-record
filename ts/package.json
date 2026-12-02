@@ -1,7 +1,7 @@
 {
   "name": "aer-verifier",
   "version": "0.1.0",
-  "description": "TypeScript verifier for AI Evidence Record (AER) logs. Work in progress.",
+  "description": "TypeScript verifier for AI Evidence Record (AER) logs.",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -10,7 +10,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "compare": "node scripts/compare-with-python.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

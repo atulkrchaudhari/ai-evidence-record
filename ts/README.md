@@ -1,6 +1,6 @@
 # AER verifier in TypeScript
 
-A second implementation of the AER verifier, written against [SPEC.md](../SPEC.md) and the conformance vectors in [test-vectors/](../test-vectors). It was built one module at a time. A CI job that runs it against the vectors is not set up yet.
+A second implementation of the AER verifier, written against [SPEC.md](../SPEC.md) and the conformance vectors in [test-vectors/](../test-vectors). It was built one module at a time. The `typescript` job in [CI](../.github/workflows/ci.yml) runs the tests, the type check and a comparison with the Python tool on Node.js 22 and 24.
 
 | Module | Status |
 |---|---|
@@ -24,9 +24,20 @@ node --test
 To type-check as well:
 
 ```
-npm install
+npm ci
 npm run typecheck
 ```
+
+`package-lock.json` pins the two development dependencies, TypeScript and the Node.js type definitions. Neither is needed to run the verifier or its tests.
+
+## Compare with the Python tool
+
+```
+pip install -e ..
+npm run compare
+```
+
+`scripts/compare-with-python.mjs` runs `aer` and `node src/cli.ts` on the same input and fails when standard output or exit status differ, or when either tool disagrees with the vectors. It covers `verify`, plain and with `--json`, for the 13 cases in `test-vectors/expected.json`, and `hash --show` for the 22 inputs in `test-vectors/canonicalization.json`. Standard error is not compared, because usage and input error messages are worded differently. It needs `aer` on the path.
 
 ## Canonical JSON
 
