@@ -3,7 +3,8 @@
 // either disagrees with test-vectors/expected.json.
 //
 // Usage: node scripts/compare-with-python.mjs
-// Needs `aer` on PATH (pip install -e . in the repository root).
+// Needs `aer` on PATH with signature support: pip install -e ".[sign]" in the
+// repository root. Without the `sign` extra, `aer` cannot check a signed checkpoint.
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -25,7 +26,7 @@ function run(tool, args, input) {
     console.error(`cannot run ${tool.name}: ${done.error.message}`);
     process.exit(2);
   }
-  return { status: done.status, stdout: done.stdout };
+  return { status: done.status, stdout: done.stdout, stderr: done.stderr };
 }
 
 let checks = 0;
@@ -38,7 +39,11 @@ function check(label, condition, detail) {
 
 function sameOutput(label, args, input) {
   const [python, ts] = TOOLS.map((tool) => run(tool, args, input));
-  check(`${label}: exit status`, python.status === ts.status, `aer ${python.status}, ts ${ts.status}`);
+  check(
+    `${label}: exit status`,
+    python.status === ts.status,
+    `aer ${python.status}, ts ${ts.status}\n--- aer standard error\n${python.stderr}--- ts standard error\n${ts.stderr}`,
+  );
   check(
     `${label}: standard output`,
     python.stdout === ts.stdout,
