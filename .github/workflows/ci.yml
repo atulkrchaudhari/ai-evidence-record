@@ -44,3 +44,33 @@ jobs:
           "
           aer verify t.jsonl
           aer verify test-vectors/valid.jsonl
+
+  typescript:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: ["22", "24"]
+    defaults:
+      run:
+        working-directory: ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests against the conformance vectors, with no package installed
+        run: node --test
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Install the Python reference tool
+        run: pip install -e ..
+      - name: Same output and exit status as the Python tool on the vectors
+        run: npm run compare
+      - name: Conformance vectors verify from the command line
+        run: |
+          node src/cli.ts verify ../test-vectors/valid.jsonl --checkpoint ../test-vectors/checkpoint.json --public-key ../test-vectors/checkpoint-public-key.json
+          ! node src/cli.ts verify ../test-vectors/tampered-field.jsonl
+          ! node src/cli.ts verify ../test-vectors/truncated.jsonl --checkpoint ../test-vectors/checkpoint.json --public-key ../test-vectors/checkpoint-public-key.json
