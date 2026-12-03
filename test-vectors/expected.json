@@ -139,6 +139,52 @@
           null
         ]
       ]
+    },
+    {
+      "log": "unicode-strings.jsonl",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "log": "ext-values.jsonl",
+      "ok": true,
+      "errors": []
+    },
+    {
+      "log": "duplicate-member.jsonl",
+      "ok": false,
+      "errors": [
+        [
+          "E_PARSE",
+          3
+        ],
+        [
+          "E_SEQUENCE",
+          4
+        ],
+        [
+          "E_PREV_HASH",
+          4
+        ]
+      ]
+    },
+    {
+      "log": "large-integer.jsonl",
+      "ok": false,
+      "errors": [
+        [
+          "E_PARSE",
+          5
+        ],
+        [
+          "E_SEQUENCE",
+          6
+        ],
+        [
+          "E_PREV_HASH",
+          6
+        ]
+      ]
     }
   ]
 }

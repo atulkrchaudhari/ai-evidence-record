@@ -30,11 +30,11 @@ def _dump(record: dict) -> str:
     return json.dumps(record, ensure_ascii=False, separators=(",", ":"))
 
 
-def _chain(specs: list[dict]) -> list[dict]:
+def _chain(specs: list[dict], chain_id: str = CHAIN_ID) -> list[dict]:
     records, prev = [], GENESIS_HASH
     for sequence, spec in enumerate(specs):
         record = build_record(
-            chain_id=CHAIN_ID,
+            chain_id=chain_id,
             sequence=sequence,
             record_id=f"00000000-0000-4000-8000-{sequence:012d}",
             timestamp=f"2026-11-12T10:00:{sequence:02d}.000Z",
@@ -90,6 +90,52 @@ def _specs() -> list[dict]:
             "decision": {"verdict": "allow", "reason": "policy_version_changed", "policy": {"id": "default", "version": "2026-11-12"}},
         },
     ]
+
+
+UNICODE_CHAIN_ID = "8a2d4c6e-1f3b-4a5c-8d7e-9f0a1b2c3d4e"
+EXT_CHAIN_ID = "c4e6a8b0-2d4f-4b6d-9a8c-0e2a4c6e8b0d"
+ALLOW = {"verdict": "allow", "policy": POLICY}
+
+
+def _unicode_specs() -> list[dict]:
+    """Strings that a verifier must hash as written: no normalisation, no escaping of non-ASCII."""
+    composed, decomposed = "caf\u00e9", "cafe\u0301"
+    return [
+        {"actor": ACTOR, "event": {"type": "input", "source": composed}, "decision": ALLOW},
+        {"actor": ACTOR, "event": {"type": "input", "source": decomposed}, "decision": ALLOW},
+        {
+            "actor": {"principal": "user:z\u00fcrich-\u6771\u4eac", "agent": "agent:support-bot"},
+            "event": {"type": "context", "source": "kb:\u0939\u093f\u0928\u094d\u0926\u0940"},
+            "decision": ALLOW,
+            "ext": {
+                "example.astral": "\U0001f600 \U00010348",
+                "example.controls": "tab\there, line\nbreak, nul\u0000",
+                "example.separators": "\u2028\u2029",
+                "example.quotes": "\"\\/",
+            },
+        },
+    ]
+
+
+def _ext_specs() -> list[dict]:
+    """Values that section 4.7 and section 5.1 permit inside ext."""
+    event = {"type": "system", "source": "ext-values"}
+    return [
+        {"actor": ACTOR, "event": event, "decision": ALLOW, "ext": {}},
+        {"actor": ACTOR, "event": event, "decision": ALLOW, "ext": {"example.max": 9007199254740991, "example.min": -9007199254740991, "example.zero": 0}},
+        {
+            "actor": ACTOR,
+            "event": event,
+            "decision": ALLOW,
+            "ext": {"example.null": None, "example.empty_object": {}, "example.empty_array": [], "example.nested": {"b": [1, {"d": False, "c": True}], "a": ""}},
+        },
+    ]
+
+
+def _replace_once(line: str, old: str, new: str) -> str:
+    if line.count(old) != 1:
+        raise ValueError(f"expected exactly one {old!r} in the line")
+    return line.replace(old, new)
 
 
 CANONICAL_CASES = [
@@ -163,6 +209,21 @@ def generate(out: Path) -> None:
     specs[2]["decision"] = {"verdict": "allow", "policy": POLICY}
     write("rewritten.jsonl", [_dump(r) for r in _chain(specs)])
 
+    # The same text with and without Unicode normalisation, and characters that need care when hashing.
+    write("unicode-strings.jsonl", [_dump(r) for r in _chain(_unicode_specs(), UNICODE_CHAIN_ID)])
+
+    # An empty ext object, the largest and smallest integers, null and nested values inside ext.
+    write("ext-values.jsonl", [_dump(r) for r in _chain(_ext_specs(), EXT_CHAIN_ID)])
+
+    # Line 3 states "verdict" twice. A parser that keeps the last value sees the original record,
+    # whose hash still matches. A parser that keeps the first sees "allow". Both must reject the line.
+    duplicate = _replace_once(lines[2], '"verdict":"block"', '"verdict":"allow","verdict":"block"')
+    write("duplicate-member.jsonl", [*lines[:2], duplicate, *lines[3:]])
+
+    # Line 5 carries 2^53 inside ext, one above the largest integer that section 5.1 permits.
+    too_large = _replace_once(lines[4], '"ext":{', '"ext":{"example.count":9007199254740992,')
+    write("large-integer.jsonl", [*lines[:4], too_large, lines[5]])
+
     result = verify_records(lines)
     private = Ed25519PrivateKey.from_private_bytes(ED25519_SEED)
     signed = make_checkpoint(result, private_key=private, issued_at="2026-11-12T10:01:00.000Z")
@@ -190,6 +251,10 @@ def generate(out: Path) -> None:
             {"log": "rewritten.jsonl", "checkpoint": "checkpoint.json", "public_key": "checkpoint-public-key.json", "ok": False, "errors": [["E_CHECKPOINT", 6]]},
             {"log": "valid.jsonl", "checkpoint": "checkpoint-forged.json", "public_key": "checkpoint-public-key.json", "ok": False, "errors": [["E_SIGNATURE", None]]},
             {"log": "valid.jsonl", "checkpoint": "checkpoint.json", "ok": False, "errors": [["E_SIGNATURE", None]]},
+            {"log": "unicode-strings.jsonl", "ok": True, "errors": []},
+            {"log": "ext-values.jsonl", "ok": True, "errors": []},
+            {"log": "duplicate-member.jsonl", "ok": False, "errors": [["E_PARSE", 3], ["E_SEQUENCE", 4], ["E_PREV_HASH", 4]]},
+            {"log": "large-integer.jsonl", "ok": False, "errors": [["E_PARSE", 5], ["E_SEQUENCE", 6], ["E_PREV_HASH", 6]]},
         ],
     }
     (out / "expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
