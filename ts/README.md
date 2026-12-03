@@ -5,10 +5,10 @@ A second implementation of the AER verifier, written against [SPEC.md](../SPEC.m
 | Module | Status |
 |---|---|
 | Canonical JSON and strict parsing (`src/canonical.ts`, SPEC section 5) | Done. Passes all 14 valid and 8 rejected cases in `test-vectors/canonicalization.json` |
-| Record validation and record hash (`src/record.ts`, SPEC sections 4 and 5.3) | Done. Every record in the seven conformance logs validates, and the hash differs from `record_hash` only on line 3 of `tampered-field.jsonl`, as `test-vectors/expected.json` lists |
-| Chain verification (`src/chain.ts`, SPEC sections 6 and 9, steps 1 to 8) | Done. Gives the listed errors for all seven conformance cases that have no checkpoint, and no chain error for the six that have one |
-| Checkpoint and Ed25519 signature check (`src/checkpoint.ts`, SPEC section 8 and section 9, steps 9 to 12) | Done. Gives the listed result for all 13 cases in `test-vectors/expected.json`, including the six that have a checkpoint |
-| Command line tool (`src/cli.ts`) | Done. `verify` gives the listed result and exit status for all 13 cases in `test-vectors/expected.json`, and `hash` gives the listed digest for all 14 valid canonicalisation cases and rejects the 8 others |
+| Record validation and record hash (`src/record.ts`, SPEC sections 4 and 5.3) | Done. Every record that parses in the eleven conformance logs validates, the two lines where `E_PARSE` is expected are rejected by the parser, and the hash differs from `record_hash` only on line 3 of `tampered-field.jsonl`, as `test-vectors/expected.json` lists |
+| Chain verification (`src/chain.ts`, SPEC sections 6 and 9, steps 1 to 8) | Done. Gives the listed errors for all eleven conformance cases that have no checkpoint, and no chain error for the six that have one |
+| Checkpoint and Ed25519 signature check (`src/checkpoint.ts`, SPEC section 8 and section 9, steps 9 to 12) | Done. Gives the listed result for all 17 cases in `test-vectors/expected.json`, including the six that have a checkpoint |
+| Command line tool (`src/cli.ts`) | Done. `verify` gives the listed result and exit status for all 17 cases in `test-vectors/expected.json`, and `hash` gives the listed digest for all 14 valid canonicalisation cases and rejects the 8 others |
 
 It verifies a log and a checkpoint, from code or from the command line. It does not write logs, issue checkpoints, sign them or generate keys. Use the Python reference implementation for those.
 
@@ -37,7 +37,7 @@ pip install -e "..[sign]"
 npm run compare
 ```
 
-`scripts/compare-with-python.mjs` runs `aer` and `node src/cli.ts` on the same input and fails when standard output or exit status differ, or when either tool disagrees with the vectors. It covers `verify`, plain and with `--json`, for the 13 cases in `test-vectors/expected.json`, and `hash --show` for the 22 inputs in `test-vectors/canonicalization.json`. Standard error is not compared, because usage and input error messages are worded differently. It needs `aer` on the path, installed with the `sign` extra so that it can check a signed checkpoint.
+`scripts/compare-with-python.mjs` runs `aer` and `node src/cli.ts` on the same input and fails when standard output or exit status differ, or when either tool disagrees with the vectors. It covers `verify`, plain and with `--json`, for the 17 cases in `test-vectors/expected.json`, and `hash --show` for the 22 inputs in `test-vectors/canonicalization.json`. Standard error is not compared, because usage and input error messages are worded differently. It needs `aer` on the path, installed with the `sign` extra so that it can check a signed checkpoint.
 
 ## Canonical JSON
 
@@ -121,6 +121,6 @@ node src/cli.ts hash record.json --show
 
 Exit status is 0 when the log verifies, 1 when verification failed and 2 for a usage or input error: an unknown option, a file that cannot be read or is not valid UTF-8, a checkpoint or key file that does not parse, or a checkpoint file that holds JSON `null`. Warnings do not change the exit status, so a log verified without a checkpoint exits with 0 and prints `W_NO_CHECKPOINT`.
 
-The commands, options, output and exit status follow the `aer` tool of the Python reference implementation. For the 13 cases in `test-vectors/expected.json`, standard output and exit status were identical to `aer verify` in both the plain and the `--json` form, and `hash --show` was identical to `aer hash --show` on the 22 inputs in `test-vectors/canonicalization.json`. Two things differ. For a log with no record the status line reads `chain none, head none`, where the Python tool prints `None`. Messages for usage and input errors are worded by Node.js and are not the same text.
+The commands, options, output and exit status follow the `aer` tool of the Python reference implementation. For the 17 cases in `test-vectors/expected.json`, standard output and exit status were identical to `aer verify` in both the plain and the `--json` form, and `hash --show` was identical to `aer hash --show` on the 22 inputs in `test-vectors/canonicalization.json`. Two things differ. For a log with no record the status line reads `chain none, head none`, where the Python tool prints `None`. Messages for usage and input errors are worded by Node.js and are not the same text.
 
 `main` in `src/cli.ts` takes the arguments and returns the exit status, with the output streams passed in, so the tool can be called from code and from tests without starting a process.
