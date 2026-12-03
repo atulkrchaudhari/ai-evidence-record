@@ -9,6 +9,7 @@ RFC 8785 that is hard to implement identically across languages.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 MAX_SAFE_INTEGER = 2**53 - 1
@@ -61,11 +62,19 @@ def canonicalize(value: Any) -> bytes:
     return _serialize(value).encode("utf-8")
 
 
+_SURROGATE = re.compile("[\\ud800-\\udfff]")
+
+
+def _quote(name: str) -> str:
+    """Quote a member name for a message, as JSON, with a lone surrogate escaped."""
+    return _SURROGATE.sub(lambda match: f"\\u{ord(match.group()):04x}", json.dumps(name, ensure_ascii=False))
+
+
 def _reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
-            raise CanonicalizationError(f"duplicate object member: {key!r}")
+            raise CanonicalizationError(f"duplicate object member: {_quote(key)}")
         result[key] = value
     return result
 
@@ -74,14 +83,42 @@ def _reject_float(text: str) -> Any:
     raise CanonicalizationError(f"floating-point number not permitted: {text}")
 
 
+def _parse_integer(text: str) -> int:
+    # 2^53 - 1 has 16 digits. The length is checked first so that a very long
+    # run of digits is refused without being converted.
+    if len(text.lstrip("-")) > 16 or abs(int(text)) > MAX_SAFE_INTEGER:
+        raise CanonicalizationError("integer outside the range -(2^53-1) to 2^53-1")
+    return int(text)
+
+
+def _reject_lone_surrogates(value: Any) -> None:
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            _string(item)
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, dict):
+            pending.extend(item)
+            pending.extend(item.values())
+
+
 def strict_loads(text: str) -> Any:
-    """Parse JSON, rejecting duplicate members, floats, NaN and Infinity."""
+    """Parse JSON under SPEC section 5.1.
+
+    Rejects duplicate members, floats, NaN and Infinity, integers outside
+    -(2^53-1) to 2^53-1 and strings with a lone surrogate.
+    """
     try:
-        return json.loads(
+        value = json.loads(
             text,
             object_pairs_hook=_reject_duplicates,
             parse_float=_reject_float,
+            parse_int=_parse_integer,
             parse_constant=_reject_float,
         )
     except json.JSONDecodeError as exc:
         raise CanonicalizationError(f"invalid JSON: {exc.msg}") from exc
+    _reject_lone_surrogates(value)
+    return value
