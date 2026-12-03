@@ -15,15 +15,43 @@ interface ExpectedCase {
 
 const vectorUrl = (name: string): URL => new URL(`../../test-vectors/${name}`, import.meta.url);
 
-function readLog(name: string): Members[] {
-  return readFileSync(vectorUrl(name), "utf8")
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => strictParse(line) as Members);
-}
-
 const expected = JSON.parse(readFileSync(vectorUrl("expected.json"), "utf8")) as { cases: ExpectedCase[] };
 const logNames = [...new Set(expected.cases.map((item) => item.log))];
+
+/** Line numbers of a conformance log at which the given error code is expected. */
+function linesWith(name: string, wanted: string): Set<number> {
+  const lines = new Set<number>();
+  for (const item of expected.cases) {
+    if (item.log !== name) continue;
+    for (const [code, line] of item.errors) {
+      if (code === wanted && line !== null) lines.add(line);
+    }
+  }
+  return lines;
+}
+
+interface NumberedRecord {
+  line: number;
+  record: Members;
+}
+
+/** Parse a conformance log. A line where E_PARSE is expected must be rejected and is left out. */
+function readLog(name: string): NumberedRecord[] {
+  const unparsable = linesWith(name, "E_PARSE");
+  const records: NumberedRecord[] = [];
+  readFileSync(vectorUrl(name), "utf8")
+    .split("\n")
+    .filter((text) => text !== "")
+    .forEach((text, index) => {
+      const line = index + 1;
+      if (unparsable.has(line)) {
+        assert.throws(() => strictParse(text), CanonicalizationError, `${name} line ${line}`);
+      } else {
+        records.push({ line, record: strictParse(text) as Members });
+      }
+    });
+  return records;
+}
 
 function validRecord(): Members {
   const record: Members = {
@@ -44,7 +72,7 @@ function validRecord(): Members {
 test("every record in valid.jsonl is well formed and has the hash it states", () => {
   const records = readLog("valid.jsonl");
   assert.ok(records.length >= 5);
-  for (const record of records) {
+  for (const { record } of records) {
     assert.deepEqual(validateRecord(record), []);
     assert.equal(computeRecordHash(record), record["record_hash"]);
   }
@@ -54,32 +82,33 @@ test("the hash differs from record_hash on exactly the lines where E_RECORD_HASH
   assert.ok(logNames.length >= 7);
   let mismatches = 0;
   for (const name of logNames) {
-    const wanted = new Set<number>();
-    for (const item of expected.cases) {
-      if (item.log !== name) continue;
-      for (const [code, line] of item.errors) {
-        if (code === "E_RECORD_HASH" && line !== null) wanted.add(line);
-      }
-    }
+    const wanted = linesWith(name, "E_RECORD_HASH");
     const found = new Set<number>();
-    readLog(name).forEach((record, index) => {
-      if (computeRecordHash(record) !== record["record_hash"]) found.add(index + 1);
-    });
+    for (const { line, record } of readLog(name)) {
+      if (computeRecordHash(record) !== record["record_hash"]) found.add(line);
+    }
     assert.deepEqual([...found], [...wanted], name);
     mismatches += found.size;
   }
   assert.ok(mismatches >= 1);
 });
 
+test("every line where E_PARSE is expected is rejected by the parser, and every other line parses", () => {
+  for (const name of logNames) {
+    const lineCount = readFileSync(vectorUrl(name), "utf8").split("\n").filter((text) => text !== "").length;
+    assert.equal(readLog(name).length + linesWith(name, "E_PARSE").size, lineCount, name);
+  }
+});
+
 test("every record in every conformance log is well formed", () => {
   for (const name of logNames) {
-    for (const record of readLog(name)) assert.deepEqual(validateRecord(record), [], name);
+    for (const { record } of readLog(name)) assert.deepEqual(validateRecord(record), [], name);
   }
 });
 
 test("the first record of valid.jsonl starts from the genesis hash", () => {
   assert.equal(GENESIS_HASH, "0".repeat(64));
-  assert.equal(readLog("valid.jsonl")[0]?.["prev_hash"], GENESIS_HASH);
+  assert.equal(readLog("valid.jsonl")[0]?.record["prev_hash"], GENESIS_HASH);
 });
 
 test("the hash ignores member order and the stated record_hash, but not content", () => {

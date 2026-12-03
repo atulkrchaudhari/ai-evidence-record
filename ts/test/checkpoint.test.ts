@@ -86,7 +86,7 @@ const check = (lines: string[], checkpoint: unknown, publicKey?: KeyObject): [st
   checkAgainstCheckpoint(lines, verifyRecords(lines), checkpoint, publicKey).map((f) => [f.code, f.line]);
 
 test("every conformance case gives the listed result", () => {
-  assert.equal(expected.cases.length, 13);
+  assert.ok(expected.cases.length >= 13);
   for (const item of expected.cases) {
     const label = `${item.log} ${item.checkpoint ?? "no checkpoint"} ${item.public_key ?? "no key"}`;
     const checkpoint = item.checkpoint === undefined ? undefined : parseCheckpoint(vectorText(item.checkpoint));

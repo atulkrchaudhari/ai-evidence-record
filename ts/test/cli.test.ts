@@ -70,7 +70,7 @@ function withTempFile(name: string, content: string | Uint8Array, body: (path: s
 }
 
 test("verify --json gives the listed result for every conformance case", () => {
-  assert.equal(expected.cases.length, 13);
+  assert.ok(expected.cases.length >= 13);
   for (const c of expected.cases) {
     const label = [c.log, c.checkpoint, c.public_key].filter(Boolean).join(" + ");
     const result = run([...verifyArgs(c), "--json"]);
