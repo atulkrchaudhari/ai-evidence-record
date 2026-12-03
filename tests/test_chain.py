@@ -115,6 +115,68 @@ def test_published_vectors(vectors):
         assert [[c, line] for c, line in _codes(result)] == case["errors"], case
 
 
+def test_integer_out_of_range_is_a_parse_fault(make_log):
+    # SPEC 5.1 and section 9 step 1: the line is rejected when parsed, so the chain state does not advance.
+    path, _ = make_log(3)
+    lines = read_lines(path)
+    lines[1] = lines[1].replace('"sequence":1', '"sequence":1,"ext":{"example.count":9007199254740992}')
+    assert '"example.count"' in lines[1]
+    assert _codes(verify_records(lines)) == [("E_PARSE", 2), ("E_SEQUENCE", 3), ("E_PREV_HASH", 3)]
+    lines[1] = lines[1].replace("9007199254740992", "1" + "0" * 5000)
+    assert _codes(verify_records(lines)) == [("E_PARSE", 2), ("E_SEQUENCE", 3), ("E_PREV_HASH", 3)]
+
+
+def test_lone_surrogate_is_a_parse_fault(make_log):
+    path, _ = make_log(2)
+    lines = read_lines(path)
+    lines[1] = lines[1].replace('"sequence":1', '"sequence":1,"ext":{"example.note":"\\ud800"}')
+    assert '"example.note"' in lines[1]
+    assert _codes(verify_records(lines)) == [("E_PARSE", 2)]
+
+
+def test_unicode_vector_keeps_composed_and_decomposed_text_apart(vectors):
+    import unicodedata
+
+    from aer import compute_record_hash, strict_loads
+
+    first, second, third = (strict_loads(line) for line in read_lines(vectors / "unicode-strings.jsonl"))
+    composed, decomposed = first["event"]["source"], second["event"]["source"]
+    assert composed != decomposed
+    assert unicodedata.normalize("NFC", decomposed) == composed
+    assert unicodedata.normalize("NFD", composed) == decomposed
+    # A verifier that normalised either string would compute a different hash.
+    for record, other in ((first, decomposed), (second, composed)):
+        changed = {**record, "event": {**record["event"], "source": other}}
+        assert compute_record_hash(record) == record["record_hash"]
+        assert compute_record_hash(changed) != record["record_hash"]
+    assert any(ord(ch) > 0xFFFF for ch in third["ext"]["example.astral"])
+    assert "\x00" in third["ext"]["example.controls"]
+    assert third["ext"]["example.separators"] == "\u2028\u2029"
+
+
+def test_ext_vector_holds_an_empty_object_and_the_integer_limits(vectors):
+    from aer import strict_loads
+
+    records = [strict_loads(line) for line in read_lines(vectors / "ext-values.jsonl")]
+    assert records[0]["ext"] == {}
+    assert records[1]["ext"]["example.max"] == 2**53 - 1
+    assert records[1]["ext"]["example.min"] == -(2**53 - 1)
+    assert records[2]["ext"]["example.null"] is None
+    assert verify_records(read_lines(vectors / "ext-values.jsonl")).findings == []
+
+
+def test_duplicate_member_vector_would_pass_a_parser_that_keeps_the_last_value(vectors):
+    from aer import compute_record_hash
+
+    lines = read_lines(vectors / "duplicate-member.jsonl")
+    assert lines[2].count('"verdict"') == 2
+    # json.loads keeps the last of two members. Read that way, line 3 is the original record.
+    lenient = json.loads(lines[2])
+    assert lenient == json.loads(read_lines(vectors / "valid.jsonl")[2])
+    assert compute_record_hash(lenient) == lenient["record_hash"]
+    assert _codes(verify_records(lines)) == [("E_PARSE", 3), ("E_SEQUENCE", 4), ("E_PREV_HASH", 4)]
+
+
 def test_vectors_are_reproducible(vectors, tmp_path):
     import importlib.util
 

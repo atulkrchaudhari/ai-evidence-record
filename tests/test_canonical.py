@@ -21,6 +21,60 @@ def test_rejected_vectors(vectors):
             canonicalize(strict_loads(case["input"]))
 
 
+def test_parser_alone_rejects_every_rejected_vector(vectors):
+    # SPEC 5.1: the parser rejects these, before any canonical form is built.
+    for case in json.loads((vectors / "canonicalization.json").read_text(encoding="utf-8"))["rejected"]:
+        with pytest.raises(CanonicalizationError):
+            strict_loads(case["input"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "9007199254740992",
+        "-9007199254740992",
+        '{"a":[1,{"b":9007199254740992}]}',
+        pytest.param("1" + "0" * 16, id="17 digits"),
+        pytest.param("1" + "0" * 5000, id="5001 digits"),
+        pytest.param("-" + "9" * 5000, id="negative, 5000 digits"),
+    ],
+)
+def test_parser_rejects_integers_out_of_range(text):
+    with pytest.raises(CanonicalizationError, match="integer outside the range"):
+        strict_loads(text)
+
+
+def test_parser_accepts_the_largest_and_smallest_integers():
+    assert strict_loads("[9007199254740991,-9007199254740991,0,-0]") == [2**53 - 1, -(2**53) + 1, 0, 0]
+
+
+@pytest.mark.parametrize("text", ['"\\ud800"', '["a",{"b":"x\\udc00y"}]', '{"\\udfff":1}', '"\\ude00\\ud83d"'])
+def test_parser_rejects_lone_surrogates(text):
+    with pytest.raises(CanonicalizationError, match="lone surrogate"):
+        strict_loads(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "quoted"),
+    [
+        ('{"a":1,"a":2}', '"a"'),
+        ('{"it\'s":1,"it\'s":2}', '"it\'s"'),
+        ('{"\\"":1,"\\"":2}', '"\\""'),
+        ('{"é":1,"\\u00e9":2}', '"é"'),
+        ('{"\\ud800":1,"\\ud800":2}', '"\\ud800"'),
+    ],
+)
+def test_duplicate_member_message_quotes_the_name_as_json(text, quoted):
+    # The name is quoted as JSON, as the TypeScript tool quotes it. A lone surrogate is escaped so the message can be printed.
+    with pytest.raises(CanonicalizationError) as caught:
+        strict_loads(text)
+    assert str(caught.value) == f"duplicate object member: {quoted}"
+
+
+def test_parser_accepts_a_surrogate_pair():
+    assert strict_loads('"\\ud83d\\ude00"') == "\U0001f600"
+
+
 def test_rfc8785_sorting_example():
     # Member order from RFC 8785 section 3.2.3.
     value = {"€": 1, "\r": 2, "דּ": 3, "1": 4, "\U0001f600": 5, "\u0080": 6, "ö": 7}
