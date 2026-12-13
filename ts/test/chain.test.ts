@@ -15,6 +15,7 @@ interface ExpectedCase {
   checkpoint?: string;
   ok: boolean;
   errors: [string, number | null][];
+  warnings?: [string, number | null][];
 }
 
 const vectorUrl = (name: string): URL => new URL(`../../test-vectors/${name}`, import.meta.url);
@@ -56,7 +57,31 @@ test("every conformance case without a checkpoint gives the listed errors", () =
     const result = verifyLog(vectorUrl(item.log));
     assert.equal(result.ok, item.ok, item.log);
     assert.deepEqual(codes(result), item.errors, item.log);
+    if (item.warnings !== undefined) {
+      const warnings = result.findings.filter((f) => !isError(f)).map((f) => [f.code, f.line]);
+      assert.deepEqual(warnings, item.warnings, item.log);
+    }
   }
+});
+
+test("timestamp-order.jsonl warns at lines 3 and 6 and nowhere else", () => {
+  const lines = readLines(vectorUrl("timestamp-order.jsonl"));
+  const stamps = lines.map((line) => (JSON.parse(line) as Members)["timestamp"] as string);
+  const result = verifyRecords(lines);
+  assert.ok(result.ok);
+  assert.equal(result.records, 7);
+  assert.deepEqual(
+    result.findings.map((f) => [f.code, f.line]),
+    [
+      ["W_TIMESTAMP_ORDER", 3],
+      ["W_TIMESTAMP_ORDER", 6],
+    ],
+  );
+  // Comparing the timestamps as text gives a different answer, so the vector tells the two apart.
+  const asText = stamps.flatMap((stamp, i) => (i > 0 && stamp < (stamps[i - 1] as string) ? [i + 1] : []));
+  assert.notDeepEqual(asText, [3, 6]);
+  const listed = expected.cases.filter((item) => item.warnings !== undefined);
+  assert.deepEqual(listed.map((item) => item.log), ["timestamp-order.jsonl"]);
 });
 
 test("a log whose only expected errors concern the checkpoint has a chain that verifies", () => {

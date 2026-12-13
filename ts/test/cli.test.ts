@@ -15,6 +15,7 @@ interface ExpectedCase {
   public_key?: string;
   ok: boolean;
   errors: [string, number | null][];
+  warnings?: [string, number | null][];
 }
 
 interface JsonReport {
@@ -80,7 +81,22 @@ test("verify --json gives the listed result for every conformance case", () => {
     assert.equal(report.ok, c.ok, label);
     const errors = report.findings.filter((f) => f.code.startsWith("E_")).map((f) => [f.code, f.line]);
     assert.deepEqual(errors, c.errors, label);
+    if (c.warnings !== undefined) {
+      const warnings = report.findings.filter((f) => f.code.startsWith("W_")).map((f) => [f.code, f.line]);
+      assert.deepEqual(warnings, c.warnings, label);
+    }
   }
+});
+
+test("verify prints the timestamp warnings and still exits 0", () => {
+  const result = run(["verify", vectorPath("timestamp-order.jsonl")]);
+  assert.equal(result.status, 0);
+  const lines = result.out.trimEnd().split("\n");
+  assert.equal(lines[0], "W_TIMESTAMP_ORDER  line 3: timestamp is earlier than the preceding record");
+  assert.equal(lines[1], "W_TIMESTAMP_ORDER  line 6: timestamp is earlier than the preceding record");
+  assert.match(lines[2] ?? "", /^W_NO_CHECKPOINT  /);
+  assert.match(lines[3] ?? "", /^VERIFIED: 7 records, /);
+  assert.equal(lines.length, 4);
 });
 
 test("verify prints one line per finding and a status line", () => {
