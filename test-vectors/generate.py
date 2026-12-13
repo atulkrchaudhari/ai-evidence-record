@@ -30,14 +30,16 @@ def _dump(record: dict) -> str:
     return json.dumps(record, ensure_ascii=False, separators=(",", ":"))
 
 
-def _chain(specs: list[dict], chain_id: str = CHAIN_ID) -> list[dict]:
+def _chain(specs: list[dict], chain_id: str = CHAIN_ID, timestamps: list[str] | None = None) -> list[dict]:
     records, prev = [], GENESIS_HASH
+    if timestamps is not None and len(timestamps) != len(specs):
+        raise ValueError("one timestamp per record is needed")
     for sequence, spec in enumerate(specs):
         record = build_record(
             chain_id=chain_id,
             sequence=sequence,
             record_id=f"00000000-0000-4000-8000-{sequence:012d}",
-            timestamp=f"2026-11-12T10:00:{sequence:02d}.000Z",
+            timestamp=timestamps[sequence] if timestamps else f"2026-11-12T10:00:{sequence:02d}.000Z",
             prev_hash=prev,
             **spec,
         )
@@ -94,7 +96,20 @@ def _specs() -> list[dict]:
 
 UNICODE_CHAIN_ID = "8a2d4c6e-1f3b-4a5c-8d7e-9f0a1b2c3d4e"
 EXT_CHAIN_ID = "c4e6a8b0-2d4f-4b6d-9a8c-0e2a4c6e8b0d"
+TIMESTAMP_CHAIN_ID = "e1b3d5f7-4a6c-4e8a-b0c2-d4f6a8c0e2b4"
 ALLOW = {"verdict": "allow", "policy": POLICY}
+
+# Timestamps for timestamp-order.jsonl. Section 6 compares each with the record before it.
+# The fraction has zero to nine digits (section 4.2), so the comparison is by value, not by text.
+TIMESTAMP_ORDER = [
+    "2026-11-12T10:00:00Z",
+    "2026-11-12T10:00:00.5Z",  # later. As text it sorts before the line above, because "." sorts before "Z"
+    "2026-11-12T10:00:00.25Z",  # earlier. Read as whole numbers, 25 is greater than 5
+    "2026-11-12T10:00:00.250000000Z",  # the same instant with nine digits. Equal is not earlier
+    "2026-11-12T10:00:01Z",
+    "2026-11-12T09:59:59.999999999Z",  # earlier, as after a clock adjustment
+    "2026-11-12T10:00:00.5Z",  # later than the line above, earlier than the line before it. Not a regression
+]
 
 
 def _unicode_specs() -> list[dict]:
@@ -130,6 +145,11 @@ def _ext_specs() -> list[dict]:
             "ext": {"example.null": None, "example.empty_object": {}, "example.empty_array": [], "example.nested": {"b": [1, {"d": False, "c": True}], "a": ""}},
         },
     ]
+
+
+def _timestamp_specs() -> list[dict]:
+    event = {"type": "system", "source": "timestamp-order"}
+    return [{"actor": ACTOR, "event": event, "decision": ALLOW} for _ in TIMESTAMP_ORDER]
 
 
 def _replace_once(line: str, old: str, new: str) -> str:
@@ -224,6 +244,9 @@ def generate(out: Path) -> None:
     too_large = _replace_once(lines[4], '"ext":{', '"ext":{"example.count":9007199254740992,')
     write("large-integer.jsonl", [*lines[:4], too_large, lines[5]])
 
+    # A chain that verifies, with two timestamps earlier than the record before them (lines 3 and 6).
+    write("timestamp-order.jsonl", [_dump(r) for r in _chain(_timestamp_specs(), TIMESTAMP_CHAIN_ID, TIMESTAMP_ORDER)])
+
     result = verify_records(lines)
     private = Ed25519PrivateKey.from_private_bytes(ED25519_SEED)
     signed = make_checkpoint(result, private_key=private, issued_at="2026-11-12T10:01:00.000Z")
@@ -236,7 +259,7 @@ def generate(out: Path) -> None:
     (out / "checkpoint-public-key.json").write_text(json.dumps(public_key_to_jwk(private.public_key()), indent=2) + "\n", encoding="utf-8")
 
     expected = {
-        "description": "Expected verifier output. 'errors' lists [code, line] pairs. A line of null means the finding is about the log as a whole. Warnings are not listed.",
+        "description": "Expected verifier output. 'errors' lists [code, line] pairs. A line of null means the finding is about the log as a whole. 'warnings', where a case has it, lists every warning in the same form and in the order reported. A case without 'warnings' says nothing about warnings.",
         "cases": [
             {"log": "valid.jsonl", "ok": True, "errors": []},
             {"log": "valid.jsonl", "checkpoint": "checkpoint.json", "public_key": "checkpoint-public-key.json", "ok": True, "errors": []},
@@ -255,6 +278,7 @@ def generate(out: Path) -> None:
             {"log": "ext-values.jsonl", "ok": True, "errors": []},
             {"log": "duplicate-member.jsonl", "ok": False, "errors": [["E_PARSE", 3], ["E_SEQUENCE", 4], ["E_PREV_HASH", 4]]},
             {"log": "large-integer.jsonl", "ok": False, "errors": [["E_PARSE", 5], ["E_SEQUENCE", 6], ["E_PREV_HASH", 6]]},
+            {"log": "timestamp-order.jsonl", "ok": True, "errors": [], "warnings": [["W_TIMESTAMP_ORDER", 3], ["W_TIMESTAMP_ORDER", 6], ["W_NO_CHECKPOINT", None]]},
         ],
     }
     (out / "expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")

@@ -1,5 +1,5 @@
 {
-  "description": "Expected verifier output. 'errors' lists [code, line] pairs. A line of null means the finding is about the log as a whole. Warnings are not listed.",
+  "description": "Expected verifier output. 'errors' lists [code, line] pairs. A line of null means the finding is about the log as a whole. 'warnings', where a case has it, lists every warning in the same form and in the order reported. A case without 'warnings' says nothing about warnings.",
   "cases": [
     {
       "log": "valid.jsonl",
@@ -183,6 +183,25 @@
         [
           "E_PREV_HASH",
           6
+        ]
+      ]
+    },
+    {
+      "log": "timestamp-order.jsonl",
+      "ok": true,
+      "errors": [],
+      "warnings": [
+        [
+          "W_TIMESTAMP_ORDER",
+          3
+        ],
+        [
+          "W_TIMESTAMP_ORDER",
+          6
+        ],
+        [
+          "W_NO_CHECKPOINT",
+          null
         ]
       ]
     }
