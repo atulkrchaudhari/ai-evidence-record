@@ -127,6 +127,8 @@ You need a JSON parser that can reject duplicate members and non-integer numbers
 1. Check your canonical form against `test-vectors/canonicalization.json`. `aer hash --show` prints the reference output for any JSON value.
 2. Run your verifier over the logs listed in `test-vectors/expected.json` and compare the error codes and line numbers.
 
+Conformance is decided by the error codes. One case, `timestamp-order.jsonl`, also lists the warnings the reference verifier gives, so that the timestamp comparison of section 6 can be checked: fractions of different length are compared by value, an equal timestamp is not a regression, and each timestamp is compared with the record before it only.
+
 An implementation that matches both conforms to section 13 of the specification.
 
 ## What AER does not do
