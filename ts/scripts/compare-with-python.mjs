@@ -1,6 +1,7 @@
 // Runs this verifier and the Python reference tool `aer` on the conformance
 // vectors and fails when their standard output or exit status differ, or when
-// either disagrees with test-vectors/expected.json.
+// either disagrees with test-vectors/expected.json. Where a case lists
+// warnings, both tools must report exactly those.
 //
 // Usage: node scripts/compare-with-python.mjs
 // Needs `aer` on PATH with signature support: pip install -e ".[sign]" in the
@@ -52,9 +53,9 @@ function sameOutput(label, args, input) {
   return { python, ts };
 }
 
-function errorsOf(stdout) {
+function findingsOf(stdout, prefix) {
   return JSON.parse(stdout)
-    .findings.filter((finding) => finding.code.startsWith("E_"))
+    .findings.filter((finding) => finding.code.startsWith(prefix))
     .map((finding) => [finding.code, finding.line ?? null]);
 }
 
@@ -70,8 +71,10 @@ for (const testCase of expected.cases) {
   for (const [name, result] of [["aer", python], ["ts", ts]]) {
     check(`${name} exit status for ${label}`, result.status === (testCase.ok ? 0 : 1), `got ${result.status}`);
     let errors;
+    let warnings;
     try {
-      errors = errorsOf(result.stdout);
+      errors = findingsOf(result.stdout, "E_");
+      warnings = findingsOf(result.stdout, "W_");
     } catch (error) {
       check(`${name} JSON output for ${label}`, false, error.message);
       continue;
@@ -81,6 +84,13 @@ for (const testCase of expected.cases) {
       JSON.stringify(errors) === JSON.stringify(testCase.errors),
       `expected ${JSON.stringify(testCase.errors)}, got ${JSON.stringify(errors)}`,
     );
+    if (testCase.warnings) {
+      check(
+        `${name} warnings for ${label}`,
+        JSON.stringify(warnings) === JSON.stringify(testCase.warnings),
+        `expected ${JSON.stringify(testCase.warnings)}, got ${JSON.stringify(warnings)}`,
+      );
+    }
   }
 }
 
