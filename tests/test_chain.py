@@ -113,6 +113,31 @@ def test_published_vectors(vectors):
         result = verify_log(vectors / case["log"], checkpoint, key)
         assert result.ok is case["ok"], case
         assert [[c, line] for c, line in _codes(result)] == case["errors"], case
+        if "warnings" in case:
+            assert [[f.code, f.line] for f in result.findings if not f.is_error] == case["warnings"], case
+
+
+def test_timestamp_order_vector_compares_by_value_and_with_the_preceding_record(vectors):
+    from aer import strict_loads
+
+    lines = read_lines(vectors / "timestamp-order.jsonl")
+    stamps = [strict_loads(line)["timestamp"] for line in lines]
+    result = verify_records(lines)
+    assert result.ok and result.records == 7
+    assert [(f.code, f.line) for f in result.findings] == [("W_TIMESTAMP_ORDER", 3), ("W_TIMESTAMP_ORDER", 6)]
+    # Comparing the timestamps as text gives a different answer, so the vector tells the two apart.
+    as_text = [n for n in range(2, 8) if stamps[n - 1] < stamps[n - 2]]
+    assert as_text != [3, 6]
+    # Line 4 is the instant of line 3 written with nine digits. Line 7 is earlier than line 5 and later than line 6.
+    assert stamps[3] != stamps[2] and stamps[3].startswith(stamps[2][:-1])
+    assert stamps[5] < stamps[6] < stamps[4]
+
+
+def test_expected_warnings_are_listed_for_one_case_and_are_all_warning_codes(vectors):
+    expected = json.loads((vectors / "expected.json").read_text(encoding="utf-8"))
+    listed = [case for case in expected["cases"] if "warnings" in case]
+    assert [case["log"] for case in listed] == ["timestamp-order.jsonl"]
+    assert all(code.startswith("W_") for case in listed for code, _ in case["warnings"])
 
 
 def test_integer_out_of_range_is_a_parse_fault(make_log):
