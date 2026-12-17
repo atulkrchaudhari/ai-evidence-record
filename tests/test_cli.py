@@ -56,3 +56,27 @@ def test_null_checkpoint_file_is_an_input_error(vectors, tmp_path, capsys):
     checkpoint.write_text("[]", encoding="utf-8")
     assert main(["verify", str(vectors / "truncated.jsonl"), "--checkpoint", str(checkpoint)]) == 1
     assert "E_CHECKPOINT  checkpoint: must be an object" in capsys.readouterr().out
+
+
+def test_line_nested_past_the_parser_limit_fails_verification_with_its_line_number(vectors, tmp_path, capsys):
+    path = tmp_path / "log.jsonl"
+    path.write_text((vectors / "valid.jsonl").read_text(encoding="utf-8") + "[" * 100_000 + "]" * 100_000 + "\n", encoding="utf-8")
+    assert main(["verify", str(path)]) == 1
+    captured = capsys.readouterr()
+    assert "E_PARSE  line 7: arrays and objects are nested more deeply than this parser can read" in captured.out
+    assert "FAILED: 6 records" in captured.out and captured.err == ""
+
+
+def test_hash_of_input_nested_past_the_parser_limit_is_an_input_error(tmp_path, capsys):
+    source = tmp_path / "deep.json"
+    source.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+    assert main(["hash", str(source)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == "error: arrays and objects are nested more deeply than this parser can read\n"
+
+
+def test_hash_of_a_value_600_levels_deep(tmp_path, capsys):
+    source = tmp_path / "deep.json"
+    source.write_text(" [" * 600 + "]" * 600, encoding="utf-8")
+    assert main(["hash", str(source), "--show"]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == "[" * 600 + "]" * 600

@@ -96,3 +96,57 @@ def test_python_only_types_are_rejected():
 
 def test_booleans_are_not_integers():
     assert canonicalize([True, 1, False, 0]) == b"[true,1,false,0]"
+
+
+def _nested(depth, innermost=1):
+    value = innermost
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def test_canonical_form_does_not_depend_on_the_recursion_limit():
+    # 50,000 levels is far past the interpreter's recursion limit.
+    depth = 50_000
+    assert canonicalize(_nested(depth)) == b"[" * depth + b"1" + b"]" * depth
+    value = None
+    for _ in range(depth):
+        value = {"a": value}
+    assert canonicalize(value) == b'{"a":' * depth + b"null" + b"}" * depth
+
+
+def test_parser_and_canonical_form_agree_on_a_value_600_levels_deep():
+    text = '{"b":' + "[" * 600 + '{"z":1,"a":[]}' + "]" * 600 + ',"a":0}'
+    assert canonicalize(strict_loads(text)) == ('{"a":0,"b":' + "[" * 600 + '{"a":[],"z":1}' + "]" * 600 + "}").encode()
+
+
+def test_first_fault_in_document_order_is_the_one_reported():
+    with pytest.raises(CanonicalizationError, match="floating-point"):
+        canonicalize({"a": [1, 1.5], "b": 2**60})
+    with pytest.raises(CanonicalizationError, match="integer outside"):
+        canonicalize({"a": [2**60, 1.5], "b": "\ud800"})
+    with pytest.raises(CanonicalizationError, match="floating-point"):
+        canonicalize({"a": 1.5, "\ud800": 1})
+
+
+def test_value_that_contains_itself_is_rejected():
+    array = [1]
+    array.append(array)
+    with pytest.raises(CanonicalizationError, match="contains itself"):
+        canonicalize(array)
+    obj = {"a": {}}
+    obj["a"]["b"] = obj
+    with pytest.raises(CanonicalizationError, match="contains itself"):
+        canonicalize(obj)
+
+
+def test_value_used_twice_is_not_a_cycle():
+    shared = [1, {"k": []}]
+    assert canonicalize({"x": shared, "y": [shared, shared]}) == b'{"x":[1,{"k":[]}],"y":[[1,{"k":[]}],[1,{"k":[]}]]}'
+
+
+@pytest.mark.parametrize("opening, closing", [("[", "]"), ('{"a":', "}")])
+def test_parser_rejects_nesting_past_its_limit(opening, closing):
+    depth = 100_000
+    with pytest.raises(CanonicalizationError, match="nested more deeply"):
+        strict_loads(opening * depth + "1" + closing * depth)

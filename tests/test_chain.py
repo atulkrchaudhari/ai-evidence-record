@@ -211,3 +211,50 @@ def test_vectors_are_reproducible(vectors, tmp_path):
     module.generate(tmp_path)
     for produced in tmp_path.iterdir():
         assert produced.read_bytes() == (vectors / produced.name).read_bytes(), produced.name
+
+
+def _nested(depth):
+    value = 1
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def test_record_with_a_deeply_nested_ext_value_verifies(tmp_path):
+    # SPEC 4.7 permits any value of section 5.1 in ext and sets no depth.
+    # At 600 levels the canonical form used to stop with RecursionError.
+    path = tmp_path / "deep.jsonl"
+    writer = ChainWriter(path, chain_id="chain-1")
+    for depth in (0, 600, 0):
+        writer.append(
+            actor=ACTOR, event={"type": "input"}, decision={"verdict": "allow", "policy": POLICY}, ext={"example.deep": _nested(depth)}
+        )
+    result = verify_log(path)
+    assert result.ok and result.records == 3 and result.head == writer.head
+    assert ChainWriter(path).next_sequence == 3
+
+
+def test_line_nested_past_the_parser_limit_is_a_parse_fault(vectors, tmp_path):
+    path = tmp_path / "log.jsonl"
+    depth = 100_000
+    valid = (vectors / "valid.jsonl").read_text(encoding="utf-8")
+    path.write_text(valid + "[" * depth + "]" * depth + "\n", encoding="utf-8")
+    result = verify_log(path)
+    assert _codes(result) == [("E_PARSE", 7)] and result.records == 6
+    assert "nested more deeply" in result.findings[0].message
+    # In the middle of a log the chain state does not advance, as for any line that does not parse.
+    lines = valid.splitlines()
+    path.write_text("\n".join(lines[:2] + ['{"a":' * depth + "1" + "}" * depth] + lines[2:]) + "\n", encoding="utf-8")
+    assert _codes(verify_log(path)) == [("E_PARSE", 3)]
+
+
+def test_writer_refuses_a_record_it_could_not_read_back(make_log):
+    path, writer = make_log(2)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="nested more deeply"):
+        writer.append(
+            actor=ACTOR, event={"type": "input"}, decision={"verdict": "allow", "policy": POLICY}, ext={"example.deep": _nested(100_000)}
+        )
+    assert path.read_bytes() == before and writer.next_sequence == 2
+    writer.append(actor=ACTOR, event={"type": "input"}, decision={"verdict": "allow", "policy": POLICY})
+    assert verify_log(path).ok and verify_log(path).records == 3
