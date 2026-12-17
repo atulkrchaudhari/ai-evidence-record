@@ -30,7 +30,8 @@ def _string(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _serialize(value: Any) -> str:
+def _scalar(value: Any) -> str | None:
+    """Serialize a value that has no members, or return None for an array or an object."""
     if value is None:
         return "null"
     if value is True:
@@ -45,16 +46,62 @@ def _serialize(value: Any) -> str:
         raise CanonicalizationError("floating-point numbers are not permitted")
     if isinstance(value, str):
         return _string(value)
-    if isinstance(value, (list, tuple)):
-        return "[" + ",".join(_serialize(item) for item in value) + "]"
-    if isinstance(value, dict):
-        for key in value:
-            if not isinstance(key, str):
-                raise CanonicalizationError("object keys must be strings")
-        # RFC 8785 orders members by the UTF-16 code units of their names.
-        ordered = sorted(value, key=lambda k: k.encode("utf-16-be", "surrogatepass"))
-        return "{" + ",".join(_string(k) + ":" + _serialize(value[k]) for k in ordered) + "}"
+    if isinstance(value, (list, tuple, dict)):
+        return None
     raise CanonicalizationError(f"unsupported type: {type(value).__name__}")
+
+
+# What an entry on the work stack holds.
+_VALUE, _TEXT, _NAME, _LEAVE = range(4)
+
+
+def _serialize(value: Any) -> str:
+    # A loop with its own stack, not a recursive function: the depth of a value
+    # is then limited by memory and not by the interpreter's recursion limit.
+    out: list[str] = []
+    open_containers: set[int] = set()
+    pending: list[tuple[int, Any]] = [(_VALUE, value)]
+    while pending:
+        kind, item = pending.pop()
+        if kind == _TEXT:
+            out.append(item)
+            continue
+        if kind == _NAME:
+            out.append(_string(item) + ":")
+            continue
+        if kind == _LEAVE:
+            open_containers.discard(item)
+            continue
+        text = _scalar(item)
+        if text is not None:
+            out.append(text)
+            continue
+        if id(item) in open_containers:
+            raise CanonicalizationError("value contains itself")
+        open_containers.add(id(item))
+        pending.append((_LEAVE, id(item)))
+        # Members are pushed last to first, so that they are written first to last.
+        if isinstance(item, dict):
+            for key in item:
+                if not isinstance(key, str):
+                    raise CanonicalizationError("object keys must be strings")
+            # RFC 8785 orders members by the UTF-16 code units of their names.
+            ordered = sorted(item, key=lambda k: k.encode("utf-16-be", "surrogatepass"))
+            out.append("{")
+            pending.append((_TEXT, "}"))
+            for index in range(len(ordered) - 1, -1, -1):
+                pending.append((_VALUE, item[ordered[index]]))
+                pending.append((_NAME, ordered[index]))
+                if index:
+                    pending.append((_TEXT, ","))
+        else:
+            out.append("[")
+            pending.append((_TEXT, "]"))
+            for index in range(len(item) - 1, -1, -1):
+                pending.append((_VALUE, item[index]))
+                if index:
+                    pending.append((_TEXT, ","))
+    return "".join(out)
 
 
 def canonicalize(value: Any) -> bytes:
@@ -108,7 +155,8 @@ def strict_loads(text: str) -> Any:
     """Parse JSON under SPEC section 5.1.
 
     Rejects duplicate members, floats, NaN and Infinity, integers outside
-    -(2^53-1) to 2^53-1 and strings with a lone surrogate.
+    -(2^53-1) to 2^53-1 and strings with a lone surrogate. Input nested more
+    deeply than the interpreter can parse is rejected with the same error.
     """
     try:
         value = json.loads(
@@ -120,5 +168,8 @@ def strict_loads(text: str) -> Any:
         )
     except json.JSONDecodeError as exc:
         raise CanonicalizationError(f"invalid JSON: {exc.msg}") from exc
+    except RecursionError as exc:
+        # The limit is the interpreter's and differs between Python versions.
+        raise CanonicalizationError("arrays and objects are nested more deeply than this parser can read") from exc
     _reject_lone_surrogates(value)
     return value

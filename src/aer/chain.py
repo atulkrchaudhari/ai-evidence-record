@@ -224,7 +224,12 @@ class ChainWriter:
             scope=scope,
             ext=ext,
         )
-        line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        try:
+            line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+            # A line that this implementation could not read back would leave a log it refuses to verify.
+            strict_loads(line)
+        except (RecursionError, CanonicalizationError) as exc:
+            raise ValueError("invalid record: nested more deeply than this implementation can write and read back") from exc
         with open(self.path, "a", encoding="utf-8", newline="\n") as handle:
             handle.write(line)
             handle.flush()
