@@ -88,6 +88,8 @@ FAILED: 6 records, chain 3f1c2a9e-..., head 9500630c...
 
 Exit status is 0 when the log verifies and 1 when it does not, so the command can gate a pipeline. `--json` gives machine-readable output.
 
+The specification sets no limit on how deeply arrays and objects in `ext` may be nested, so each implementation has its own. The Python verifier computes the canonical form of a value of any depth. It reads a line as deep as the interpreter's JSON parser allows: about 990 levels on Python 3.11 and about 9,990 on Python 3.12 and 3.13, measured from the top of a script, and fewer when the caller is itself deep in function calls. A line past that limit is reported as `E_PARSE` with its line number, and the writer refuses a record that it could not read back. The TypeScript verifier is limited by the call stack: on Node.js 22.23.5 it verified a record nested 3,000 levels deep and stopped with an input error at 5,000.
+
 ## Anchor it with a checkpoint
 
 ```
